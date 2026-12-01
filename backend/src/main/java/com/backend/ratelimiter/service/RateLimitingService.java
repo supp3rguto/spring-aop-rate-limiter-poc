@@ -2,10 +2,8 @@ package com.backend.ratelimiter.service;
 
 import com.backend.ratelimiter.exception.ApiKeyInvalidException;
 import com.backend.ratelimiter.model.ApiKey;
-import com.backend.ratelimiter.model.EndpointCost;
 import com.backend.ratelimiter.model.Plan;
 import com.backend.ratelimiter.repository.ApiKeyRepository;
-import com.backend.ratelimiter.repository.EndpointCostRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,19 +12,17 @@ import java.time.Clock;
 @Service
 public class RateLimitingService {
 
-    private static final int DEFAULT_ENDPOINT_COST = 1;
-
     private final ApiKeyRepository apiKeyRepository;
-    private final EndpointCostRepository endpointCostRepository;
+    private final EndpointCostService endpointCostService;
     private final Clock clock;
 
     public RateLimitingService(
             ApiKeyRepository apiKeyRepository,
-            EndpointCostRepository endpointCostRepository,
+            EndpointCostService endpointCostService,
             Clock clock
     ) {
         this.apiKeyRepository = apiKeyRepository;
-        this.endpointCostRepository = endpointCostRepository;
+        this.endpointCostService = endpointCostService;
         this.clock = clock;
     }
 
@@ -34,9 +30,7 @@ public class RateLimitingService {
     public RateLimitResult tryConsume(String apiKeyId, String endpointName) {
         long now = clock.millis();
 
-        int cost = endpointCostRepository.findByEndpointName(endpointName)
-                .map(EndpointCost::getTokenCost)
-                .orElse(DEFAULT_ENDPOINT_COST);
+        int cost = endpointCostService.getTokenCost(endpointName);
 
         ApiKey key = apiKeyRepository.findByIdForUpdate(apiKeyId)
                 .orElseThrow(() -> new ApiKeyInvalidException("Invalid API key."));

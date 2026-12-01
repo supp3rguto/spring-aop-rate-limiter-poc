@@ -2,10 +2,8 @@ package com.backend.ratelimiter.service;
 
 import com.backend.ratelimiter.exception.ApiKeyInvalidException;
 import com.backend.ratelimiter.model.ApiKey;
-import com.backend.ratelimiter.model.EndpointCost;
 import com.backend.ratelimiter.model.Plan;
 import com.backend.ratelimiter.repository.ApiKeyRepository;
-import com.backend.ratelimiter.repository.EndpointCostRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,7 +34,7 @@ class RateLimitingServiceTest {
     private ApiKeyRepository apiKeyRepository;
 
     @Mock
-    private EndpointCostRepository endpointCostRepository;
+    private EndpointCostService endpointCostService;
 
     private MutableClock clock;
     private RateLimitingService rateLimitingService;
@@ -45,7 +43,7 @@ class RateLimitingServiceTest {
     @BeforeEach
     void setUp() {
         clock = new MutableClock(Instant.ofEpochSecond(BASE_EPOCH_SECONDS), ZoneOffset.UTC);
-        rateLimitingService = new RateLimitingService(apiKeyRepository, endpointCostRepository, clock);
+        rateLimitingService = new RateLimitingService(apiKeyRepository, endpointCostService, clock);
 
         freePlan = new Plan();
         freePlan.setId(1L);
@@ -57,8 +55,7 @@ class RateLimitingServiceTest {
     @Test
     void shouldInitializeBucketAndConsumeWhenLastRefillIsZero() {
         ApiKey key = createApiKey(10, 0L);
-        when(endpointCostRepository.findByEndpointName("get_limited_data"))
-                .thenReturn(Optional.of(createEndpointCost("get_limited_data", 1)));
+        when(endpointCostService.getTokenCost("get_limited_data")).thenReturn(1);
         when(apiKeyRepository.findByIdForUpdate(API_KEY_ID)).thenReturn(Optional.of(key));
 
         RateLimitResult result = rateLimitingService.tryConsume(API_KEY_ID, "get_limited_data");
@@ -73,24 +70,10 @@ class RateLimitingServiceTest {
     }
 
     @Test
-    void shouldFallbackToDefaultCostWhenEndpointIsNotConfigured() {
-        ApiKey key = createApiKey(10, clock.millis());
-        when(endpointCostRepository.findByEndpointName("unmapped_endpoint")).thenReturn(Optional.empty());
-        when(apiKeyRepository.findByIdForUpdate(API_KEY_ID)).thenReturn(Optional.of(key));
-
-        RateLimitResult result = rateLimitingService.tryConsume(API_KEY_ID, "unmapped_endpoint");
-
-        assertThat(result.allowed()).isTrue();
-        assertThat(result.remaining()).isEqualTo(9);
-        assertThat(key.getTokens()).isEqualTo(9);
-    }
-
-    @Test
     void shouldPreserveFractionalElapsedTimeAcrossContinuousRefills() {
         long startMs = clock.millis();
         ApiKey key = createApiKey(0, startMs);
-        when(endpointCostRepository.findByEndpointName("get_limited_data"))
-                .thenReturn(Optional.of(createEndpointCost("get_limited_data", 1)));
+        when(endpointCostService.getTokenCost("get_limited_data")).thenReturn(1);
         when(apiKeyRepository.findByIdForUpdate(API_KEY_ID)).thenReturn(Optional.of(key));
 
         clock.advance(Duration.ofSeconds(9));
@@ -111,8 +94,7 @@ class RateLimitingServiceTest {
     @Test
     void shouldRefillToFullCapacityWhenFullWindowElapses() {
         ApiKey key = createApiKey(2, clock.millis());
-        when(endpointCostRepository.findByEndpointName("create_resource"))
-                .thenReturn(Optional.of(createEndpointCost("create_resource", 5)));
+        when(endpointCostService.getTokenCost("create_resource")).thenReturn(5);
         when(apiKeyRepository.findByIdForUpdate(API_KEY_ID)).thenReturn(Optional.of(key));
 
         clock.advance(Duration.ofSeconds(120));
@@ -128,8 +110,7 @@ class RateLimitingServiceTest {
     void shouldRejectWithoutMutatingEntityAndComputeExactRetryAfter() {
         long startMs = clock.millis();
         ApiKey key = createApiKey(1, startMs);
-        when(endpointCostRepository.findByEndpointName("create_resource"))
-                .thenReturn(Optional.of(createEndpointCost("create_resource", 5)));
+        when(endpointCostService.getTokenCost("create_resource")).thenReturn(5);
         when(apiKeyRepository.findByIdForUpdate(API_KEY_ID)).thenReturn(Optional.of(key));
 
         clock.advance(Duration.ofSeconds(2));
@@ -149,8 +130,7 @@ class RateLimitingServiceTest {
     @Test
     void shouldCapRetryAfterToRefillPeriodWhenCostExceedsBucketCapacity() {
         ApiKey key = createApiKey(10, clock.millis());
-        when(endpointCostRepository.findByEndpointName("heavy_export"))
-                .thenReturn(Optional.of(createEndpointCost("heavy_export", 15)));
+        when(endpointCostService.getTokenCost("heavy_export")).thenReturn(15);
         when(apiKeyRepository.findByIdForUpdate(API_KEY_ID)).thenReturn(Optional.of(key));
 
         RateLimitResult result = rateLimitingService.tryConsume(API_KEY_ID, "heavy_export");
@@ -162,7 +142,7 @@ class RateLimitingServiceTest {
 
     @Test
     void shouldThrowApiKeyInvalidExceptionWhenKeyDoesNotExist() {
-        when(endpointCostRepository.findByEndpointName("get_limited_data")).thenReturn(Optional.empty());
+        when(endpointCostService.getTokenCost("get_limited_data")).thenReturn(1);
         when(apiKeyRepository.findByIdForUpdate("unknown-key")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> rateLimitingService.tryConsume("unknown-key", "get_limited_data"))
@@ -178,14 +158,6 @@ class RateLimitingServiceTest {
         key.setTokens(tokens);
         key.setLastRefillTimestamp(lastRefillTimestamp);
         return key;
-    }
-
-    private EndpointCost createEndpointCost(String name, int cost) {
-        EndpointCost endpointCost = new EndpointCost();
-        endpointCost.setId(1L);
-        endpointCost.setEndpointName(name);
-        endpointCost.setTokenCost(cost);
-        return endpointCost;
     }
 
     private static final class MutableClock extends Clock {
