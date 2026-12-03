@@ -1,149 +1,250 @@
-import { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useEffect, useState } from 'react';
+import {
+    callLimitedEndpoint,
+    callPublicEndpoint,
+    createResource,
+    extractRateLimitHeaders,
+    formatProblemDetail,
+} from './api/rateLimiterClient';
 import './App.css';
 
-const API_URL = 'http://localhost:8080/api';
-const PLAN_MAX_TOKENS = 10;
-const PLAN_REFILL_SECONDS = 60;
+const PRESET_KEYS = [
+    { label: 'Free (10 / 60s)', value: 'augusto-dev-key' },
+    { label: 'Pro (1000 / 60s)', value: 'pro-dev-key' },
+    { label: 'Invalid key', value: 'invalid-key' },
+    { label: 'Empty header', value: '' },
+];
+
+function formatResetTime(epochSeconds) {
+    if (!epochSeconds) return '—';
+    return new Date(epochSeconds * 1000).toLocaleTimeString();
+}
 
 function App() {
     const [apiKey, setApiKey] = useState('augusto-dev-key');
-    const [tokens, setTokens] = useState(PLAN_MAX_TOKENS);
-    const [countdown, setCountdown] = useState(0);
-    const [log, setLog] = useState([]);
+    const [resourceName, setResourceName] = useState('report-q4');
+    const [quota, setQuota] = useState(null);
+    const [retryAfter, setRetryAfter] = useState(0);
+    const [loading, setLoading] = useState(false);
+    const [logs, setLogs] = useState([]);
+
+    const isCoolingDown = retryAfter > 0;
 
     useEffect(() => {
-        if (countdown <= 0) return;
+        if (!isCoolingDown) return undefined;
 
         const timer = setInterval(() => {
-            setCountdown(prev => prev - 1);
+            setRetryAfter((prev) => (prev <= 1 ? 0 : prev - 1));
         }, 1000);
 
         return () => clearInterval(timer);
-    }, [countdown]);
+    }, [isCoolingDown]);
 
-    useEffect(() => {
-        if (countdown === 0) {
-            setTokens(PLAN_MAX_TOKENS);
-            addLog('...Recarga de tokens concluída!', 'log-success');
-        }
-    }, [countdown]);
-
-    const addLog = (message, type = 'log-success') => {
-        const timestamp = new Date().toLocaleTimeString();
-        const newEntry = {
+    const appendLog = (message, level) => {
+        const entry = {
             id: crypto.randomUUID(),
-            message: `[${timestamp}] ${message}`,
-            type
+            timestamp: new Date().toLocaleTimeString(),
+            message,
+            level,
         };
-        setLog(prevLog => [newEntry, ...prevLog]);
+        setLogs((prev) => [entry, ...prev].slice(0, 50));
     };
 
-    const handleApiCall = async (endpoint, tokenCost = 0) => {
-        if (countdown > 0 && endpoint !== 'public') {
-            addLog(`[ERRO] Bloqueado. Tente novamente em ${countdown}s`, 'log-error');
-            return;
-        }
+    const syncQuota = (rateLimit) => {
+        if (!rateLimit || rateLimit.limit === null) return;
+        setQuota({
+            limit: rateLimit.limit,
+            remaining: rateLimit.remaining ?? 0,
+            resetAt: rateLimit.resetAt,
+        });
+    };
 
-        if (tokenCost > 0 && tokens < tokenCost) {
-            addLog(`[ERRO UI] Tokens insuficientes. (Necessário: ${tokenCost}, Restante: ${tokens})`, 'log-error');
-            return;
-        }
+    const handleSelectKey = (nextKey) => {
+        setApiKey(nextKey);
+        setQuota(null);
+        setRetryAfter(0);
+    };
 
+    const executeRequest = async (label, requestFn, formatSuccess) => {
+        setLoading(true);
         try {
-            const config = {
-                headers: { 'X-API-KEY': apiKey }
-            };
+            const response = await requestFn();
+            syncQuota(response.rateLimit);
+            setRetryAfter(0);
 
-            const response = await axios.get(`${API_URL}/${endpoint}`, config);
-            addLog(`[${response.status} OK] ${response.data}`, 'log-success');
-
-            if (tokenCost > 0) {
-                setTokens(prev => Math.max(0, prev - tokenCost));
-            }
-
+            const quotaSuffix = response.rateLimit
+                ? ` | remaining: ${response.rateLimit.remaining}/${response.rateLimit.limit}`
+                : '';
+            appendLog(
+                `[${response.status}] ${label} — ${formatSuccess(response.data)}${quotaSuffix}`,
+                'log-success'
+            );
         } catch (error) {
             if (!error.response) {
-                addLog(`Erro de rede ou CORS: ${error.message}`, 'log-error');
+                appendLog(`[NETWORK] ${label} — ${error.message}`, 'log-error');
                 return;
             }
 
-            const { status, data } = error.response;
+            const { status, data, headers } = error.response;
+            const rateLimit = extractRateLimitHeaders(headers);
+            syncQuota(rateLimit);
+
+            const detail = formatProblemDetail(data, `Request failed with status ${status}.`);
 
             if (status === 429) {
-                addLog(`[${status} ERRO] ${data}`, 'log-error');
-                setTokens(0);
-                setCountdown(PLAN_REFILL_SECONDS);
+                const waitSeconds = rateLimit?.retryAfter ?? data?.retryAfterSeconds ?? 0;
+                if (waitSeconds > 0) {
+                    setRetryAfter(waitSeconds);
+                }
+                appendLog(`[429] ${label} — ${detail} | Retry-After: ${waitSeconds}s`, 'log-error');
+            } else if (status === 401) {
+                appendLog(`[401] ${label} — ${detail}`, 'log-unauthorized');
+            } else if (status === 400) {
+                appendLog(`[400] ${label} — ${detail} (0 tokens consumed)`, 'log-warning');
+            } else {
+                appendLog(`[${status}] ${label} — ${detail}`, 'log-error');
             }
-            else if (status === 401) {
-                addLog(`[${status} ERRO] ${data}`, 'log-unauthorized');
-                setTokens(0);
-            }
-            else {
-                addLog(`[${status} ERRO] ${data}`, 'log-error');
-            }
+        } finally {
+            setLoading(false);
         }
     };
 
     return (
-        <div className="App">
-            <h1>Dashboard do Rate Limiter</h1>
-            <p>Simulador de um cliente SaaS consumindo uma API protegida.</p>
+        <main className="app">
+            <header className="page-header">
+                <h1>Spring AOP Rate Limiter</h1>
+                <p>Client console driven by server-side Token Bucket headers and RFC 9457 ProblemDetail responses.</p>
+            </header>
 
-            <div className="dashboard">
-
-                <div className="api-key-input">
-                    <label htmlFor="api-key">Sua Chave de API (X-API-KEY)</label>
+            <section className="dashboard">
+                <div className="field-group">
+                    <label htmlFor="api-key">API Key (X-API-KEY)</label>
                     <input
                         id="api-key"
                         type="text"
                         value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
+                        onChange={(e) => handleSelectKey(e.target.value)}
+                        placeholder="Leave empty to test 401"
+                    />
+                    <div className="preset-row">
+                        {PRESET_KEYS.map((preset) => (
+                            <button
+                                key={preset.label}
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => handleSelectKey(preset.value)}
+                            >
+                                {preset.label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                <div className="field-group">
+                    <label htmlFor="resource-name">Resource Name (POST /api/resources body)</label>
+                    <input
+                        id="resource-name"
+                        type="text"
+                        value={resourceName}
+                        onChange={(e) => setResourceName(e.target.value)}
+                        placeholder="Leave blank to test 400 validation"
                     />
                 </div>
 
                 <div className="controls">
-                    <button onClick={() => handleApiCall('public', 0)}>
-                        Chamar API Pública (Livre)
-                    </button>
                     <button
-                        onClick={() => handleApiCall('limited', 1)}
-                        disabled={countdown > 0}
+                        type="button"
+                        disabled={loading}
+                        onClick={() =>
+                            executeRequest(
+                                'GET /api/public',
+                                () => callPublicEndpoint(),
+                                (data) => data.message
+                            )
+                        }
                     >
-                        Chamar API (Custa 1 Token)
+                        GET /api/public (0 tokens)
                     </button>
+
                     <button
-                        style={{ background: '#d50000' }}
-                        onClick={() => handleApiCall('create-resource', 5)}
-                        disabled={countdown > 0}
+                        type="button"
+                        disabled={loading}
+                        onClick={() =>
+                            executeRequest(
+                                'GET /api/limited',
+                                () => callLimitedEndpoint(apiKey),
+                                (data) => data.message
+                            )
+                        }
                     >
-                        Criar Recurso (Custa 5 Tokens)
+                        GET /api/limited (1 token)
+                    </button>
+
+                    <button
+                        type="button"
+                        className="btn-heavy"
+                        disabled={loading}
+                        onClick={() =>
+                            executeRequest(
+                                'POST /api/resources',
+                                () => createResource(apiKey, resourceName),
+                                (data) => `Created "${data.name}" (id: ${data.id.slice(0, 8)})`
+                            )
+                        }
+                    >
+                        POST /api/resources (5 tokens)
                     </button>
                 </div>
 
-                {countdown > 0 && (
-                    <div className="countdown">
-                        BLOQUEADO! Tente novamente em {countdown} segundos...
+                {retryAfter > 0 && (
+                    <div className="retry-banner" role="status">
+                        Rate limit exceeded — Retry-After: {retryAfter}s (requests still hit the backend so you can observe real 429s)
                     </div>
                 )}
 
                 <div className="token-status">
-                    <label htmlFor="token-bar">Tokens Restantes (Plano Free): {tokens} / {PLAN_MAX_TOKENS}</label>
-                    <progress id="token-bar" value={tokens} max={PLAN_MAX_TOKENS}></progress>
-                </div>
-            </div>
-
-            <h3>Log de Requisições:</h3>
-            <div className="log-container">
-                {log.map((entry) => (
-                    <div key={entry.id} className={`log-entry ${entry.type}`}>
-                        {entry.message}
+                    <div className="token-meta">
+                        <label htmlFor="token-bar">
+                            {quota
+                                ? `Remaining Tokens: ${quota.remaining} / ${quota.limit}`
+                                : 'Remaining Tokens: send a rate-limited request to read server headers'}
+                        </label>
+                        <span>Full reset: {formatResetTime(quota?.resetAt)}</span>
                     </div>
-                ))}
-            </div>
-        </div>
+                    <progress
+                        id="token-bar"
+                        value={quota ? quota.remaining : 0}
+                        max={quota ? quota.limit : 1}
+                    />
+                </div>
+            </section>
+
+            <section className="logs-section">
+                <div className="logs-header">
+                    <h2>Request Log</h2>
+                    <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => setLogs([])}
+                        disabled={logs.length === 0}
+                    >
+                        Clear
+                    </button>
+                </div>
+                <div className="log-container">
+                    {logs.length === 0 ? (
+                        <div className="log-empty">No requests sent yet.</div>
+                    ) : (
+                        logs.map((entry) => (
+                            <div key={entry.id} className={`log-entry ${entry.level}`}>
+                                [{entry.timestamp}] {entry.message}
+                            </div>
+                        ))
+                    )}
+                </div>
+            </section>
+        </main>
     );
 }
 
 export default App;
-

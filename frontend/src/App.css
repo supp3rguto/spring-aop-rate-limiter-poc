@@ -1,131 +1,211 @@
 body {
-    font-family: system-ui, sans-serif;
-    background: #222;
-    color: #eee;
-    display: grid;
-    place-items: center;
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #1b1d21;
+    color: #e6e8ec;
+    margin: 0;
     min-height: 100vh;
 }
 
 #root {
-    max-width: 800px;
+    max-width: 860px;
     width: 100%;
-    padding: 2rem;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
     box-sizing: border-box;
 }
 
-h1 {
-    margin-top: 0;
+.page-header h1 {
+    margin: 0 0 0.4rem;
+    font-size: 1.75rem;
+}
+
+.page-header p {
+    margin: 0 0 1.5rem;
+    color: #9aa2b1;
 }
 
 .dashboard {
-    background: #333;
-    border: 1px solid #444;
+    background: #252932;
+    border: 1px solid #353b48;
     border-radius: 8px;
     padding: 1.5rem;
 }
 
-.api-key-input {
+.field-group {
     display: flex;
     flex-direction: column;
-    margin-bottom: 1.5rem;
+    margin-bottom: 1.25rem;
 }
-.api-key-input label {
-    font-size: 0.9rem;
+
+.field-group label {
+    font-size: 0.875rem;
     font-weight: 500;
-    color: #aaa;
-    margin-bottom: 8px;
+    color: #aeb6c4;
+    margin-bottom: 0.45rem;
 }
-.api-key-input input {
-    font-family: 'Courier New', Courier, monospace;
-    font-size: 1.1rem;
-    padding: 10px;
-    background: #222;
-    border: 1px solid #555;
-    color: #eee;
-    border-radius: 4px;
+
+.field-group input {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.95rem;
+    padding: 0.65rem 0.75rem;
+    background: #181b20;
+    border: 1px solid #404756;
+    color: #e6e8ec;
+    border-radius: 6px;
+}
+
+.preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
 }
 
 .controls {
     display: flex;
-    gap: 10px;
-    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
 }
+
 button {
-    font-size: 1rem;
-    padding: 10px 15px;
+    font-size: 0.9rem;
+    font-weight: 500;
+    padding: 0.65rem 1rem;
     cursor: pointer;
     border: none;
-    border-radius: 4px;
-    background: #6200ea;
-    color: white;
-    transition: background 0.2s;
+    border-radius: 6px;
+    background: #4f46e5;
+    color: #ffffff;
+    transition: background 0.15s ease;
 }
-button:hover {
-    background: #7f39fb;
+
+button:hover:not(:disabled) {
+    background: #6366f1;
 }
+
 button:disabled {
-    background: #555;
-    color: #aaa;
+    opacity: 0.55;
     cursor: not-allowed;
 }
-button[style*="#d50000"]:hover {
-    background: #e53935;
+
+.btn-heavy {
+    background: #b91c1c;
+}
+
+.btn-heavy:hover:not(:disabled) {
+    background: #dc2626;
+}
+
+.btn-secondary {
+    background: #333946;
+    color: #d6dbe5;
+    font-size: 0.8rem;
+    padding: 0.4rem 0.75rem;
+}
+
+.btn-secondary:hover:not(:disabled) {
+    background: #434b5c;
+}
+
+.retry-banner {
+    background: #3b2314;
+    border: 1px solid #b45309;
+    color: #fdba74;
+    border-radius: 6px;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.25rem;
+    font-size: 0.9rem;
 }
 
 .token-status {
-    margin-bottom: 1rem;
-}
-.token-status label {
-    font-size: 1.1rem;
-    font-weight: 600;
-}
-progress {
-    width: 100%;
-    height: 25px;
-    margin-top: 10px;
-    border-radius: 4px;
-    border: 1px solid #555;
-}
-progress::-webkit-progress-bar {
-    background: #222;
-    border-radius: 4px;
-}
-progress::-webkit-progress-value {
-    background: #00e676; /* Verde */
-    border-radius: 4px;
-    transition: width 0.3s;
-}
-progress[value="0"]::-webkit-progress-value {
-    background: #e57373; /* Vermelho */
+    margin-top: 0.5rem;
 }
 
-.countdown {
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: #ffab40; /* Laranja */
-    text-align: center;
-    margin-bottom: 1.5rem;
+.token-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    font-size: 0.9rem;
+    color: #cfd5e0;
+}
+
+progress {
+    width: 100%;
+    height: 18px;
+    margin-top: 0.6rem;
+    border-radius: 6px;
+    border: 1px solid #404756;
+    overflow: hidden;
+}
+
+progress::-webkit-progress-bar {
+    background: #181b20;
+}
+
+progress::-webkit-progress-value {
+    background: #10b981;
+    transition: width 0.25s ease;
+}
+
+progress[value="0"]::-webkit-progress-value {
+    background: #ef4444;
+}
+
+.logs-section {
+    margin-top: 1.5rem;
+}
+
+.logs-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.75rem;
+}
+
+.logs-header h2 {
+    margin: 0;
+    font-size: 1.1rem;
 }
 
 .log-container {
-    background: #1a1a1a;
-    padding: 15px;
+    background: #14161a;
+    border: 1px solid #2e333f;
+    padding: 1rem;
     border-radius: 8px;
-    max-height: 200px;
+    max-height: 280px;
     overflow-y: auto;
-    font-family: 'Courier New', Courier, monospace;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.85rem;
 }
+
+.log-empty {
+    color: #7c8596;
+}
+
 .log-entry {
-    padding-bottom: 5px;
-    border-bottom: 1px solid #333;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid #242832;
+    word-break: break-word;
 }
+
+.log-entry:last-child {
+    border-bottom: none;
+}
+
 .log-success {
-    color: #81c784;
+    color: #6ee7b7;
 }
-.log-error {
-    color: #e57373;
+
+.log-warning {
+    color: #93c5fd;
 }
+
 .log-unauthorized {
-    color: #ffc971; /* Amarelo/Laranja para 401 */
+    color: #fcd34d;
+}
+
+.log-error {
+    color: #fca5a5;
 }
